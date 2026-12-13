@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>配達タイム＆GPSトラッカー</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=Noto+Sans+JP:wght@500;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --accent: #06C167;
+      --accent-soft: rgba(6, 193, 103, 0.16);
+      --accent-text: #ffffff;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      background-color: #0F172A;
+      color: #F8FAFC;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .accent-bg {
+      background-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .accent-border {
+      border-color: var(--accent);
+    }
+    .accent-soft-bg {
+      background-color: var(--accent-soft);
+    }
+    .accent-text {
+      color: var(--accent);
+    }
+    .btn-press:active {
+      transform: scale(0.97);
+    }
+    /* Custom scrollbar for history list */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0F172A;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center pb-12">
+
+  <!-- Main Container (Mobile Optimized Max Width) -->
+  <div class="w-full max-w-md px-3 pt-2.5 flex flex-col gap-2.5">
+
+    <!-- Header: Title, GPS Status, Data Modal Button -->
+    <header class="flex items-center justify-between bg-[#1E293B] border border-slate-700/70 rounded-2xl px-3.5 py-2 shadow-md">
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-2.5 h-2.5 rounded-full accent-bg animate-pulse"></span>
+        <h1 class="text-sm font-extrabold tracking-tight text-slate-100">配達タイム＆GPS記録</h1>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- GPS Status Badge / Test Trigger -->
+        <button id="gpsStatusBtn" type="button" onclick="testGPS()"
+          class="flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-600/80 text-slate-200 btn-press transition">
+          <span id="gpsDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="gpsLabel">GPS待機</span>
+        </button>
+
+        <!-- Data / Settings Button -->
+        <button type="button" onclick="openDataModal()"
+          class="p-2 rounded-xl bg-slate-800 border border-slate-600/80 text-slate-200 btn-press transition"
+          aria-label="データ管理">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 1. Platform Selector Tabs -->
+    <section aria-label="プラットフォーム選択" class="grid grid-cols-2 gap-1.5 bg-[#1E293B] p-1.5 rounded-2xl border border-slate-700/70 shadow-md">
+      <button type="button" data-platform="Uber Eats" onclick="selectPlatform('Uber Eats')"
+        class="platform-tab py-2.5 px-2 rounded-xl text-xs font-extrabold tracking-wide transition btn-press flex items-center justify-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#06C167]"></span>
+        <span>Uber Eats</span>
+      </button>
+      <button type="button" data-platform="ロケットナウ" onclick="selectPlatform('ロケットナウ')"
+        class="platform-tab py-2.5 px-2 rounded-xl text-xs font-extrabold tracking-wide transition btn-press flex items-center justify-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#FF6B00]"></span>
+        <span>ロケットナウ</span>
+      </button>
+      <button type="button" data-platform="出前館" onclick="selectPlatform('出前館')"
+        class="platform-tab py-2.5 px-2 rounded-xl text-xs font-extrabold tracking-wide transition btn-press flex items-center justify-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#E60012]"></span>
+        <span>出前館</span>
+      </button>
+      <button type="button" data-platform="Amazon Flex" onclick="selectPlatform('Amazon Flex')"
+        class="platform-tab py-2.5 px-2 rounded-xl text-xs font-extrabold tracking-wide transition btn-press flex items-center justify-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#00A8E1]"></span>
+        <span>Amazon Flex</span>
+      </button>
+    </section>
+
+    <!-- 2. Timer & 4-Step Action Panel (Designed to fit above the fold on mobile) -->
+    <main class="bg-[#1E293B] border-2 accent-border rounded-3xl p-3.5 shadow-xl flex flex-col gap-3 transition-colors duration-200">
+
+      <!-- Step Progress Indicator Pills -->
+      <div class="grid grid-cols-4 gap-1 text-center text-[11px] font-bold">
+        <div id="stepPill0" class="py-1 rounded-lg bg-slate-800 text-slate-400">1. 受諾</div>
+        <div id="stepPill1" class="py-1 rounded-lg bg-slate-800 text-slate-400">2. 店着</div>
+        <div id="stepPill2" class="py-1 rounded-lg bg-slate-800 text-slate-400">3. 受取</div>
+        <div id="stepPill3" class="py-1 rounded-lg bg-slate-800 text-slate-400">4. 完了</div>
+      </div>
+
+      <!-- Status & Dual Timers -->
+      <div class="bg-[#0F172A] rounded-2xl p-3 border border-slate-800 flex flex-col items-center text-center">
+        <div class="flex items-center gap-2 mb-1">
+          <span id="activePlatformBadge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-md accent-bg">Uber Eats</span>
+          <span id="statusText" class="text-base font-extrabold text-slate-100">待機中</span>
+        </div>
+
+        <!-- Total Elapsed Time -->
+        <div class="my-0.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">総経過時間</div>
+          <div id="totalTimerDisplay" class="text-5xl font-extrabold tabular-nums tracking-tight text-white leading-none my-1">
+            00:00
+          </div>
+        </div>
+
+        <!-- Current Segment Elapsed Time & Captured Mini Logs -->
+        <div class="w-full grid grid-cols-3 gap-1.5 mt-2 pt-2 border-t border-slate-800/90 text-xs">
+          <div class="bg-slate-900/90 rounded-xl py-1.5 px-1">
+            <div class="text-[10px] text-slate-400 font-semibold">向かい</div>
+            <div id="seg0Display" class="font-extrabold tabular-nums text-slate-200">--:--</div>
+          </div>
+          <div class="bg-slate-900/90 rounded-xl py-1.5 px-1">
+            <div class="text-[10px] text-slate-400 font-semibold">店待ち</div>
+            <div id="seg1Display" class="font-extrabold tabular-nums text-slate-200">--:--</div>
+          </div>
+          <div class="bg-slate-900/90 rounded-xl py-1.5 px-1">
+            <div class="text-[10px] text-slate-400 font-semibold">配達</div>
+            <div id="seg2Display" class="font-extrabold tabular-nums text-slate-200">--:--</div>
+          </div>
+        </div>
+
+        <!-- Live GPS Capture Feedback Line -->
+        <div id="gpsCaptureInfo" class="mt-2 text-[11px] text-slate-400 font-medium truncate w-full">
+          ボタンを押すと時刻とGPS座標を自動記録します
+        </div>
+      </div>
+
+      <!-- Huge Main Action Button -->
+      <button id="mainActionBtn" type="button" onclick="handleMainAction()"
+        class="w-full py-5 px-4 rounded-2xl accent-bg shadow-lg btn-press transition flex flex-col items-center justify-center gap-1 min-h-[84px]">
+        <span id="mainBtnTitle" class="text-xl font-extrabold tracking-wide leading-tight">1. 受諾（計測開始）</span>
+        <span id="mainBtnSub" class="text-xs font-semibold opacity-90">タップでタイマー開始＆現在地GPS記録</span>
+      </button>
+
+      <!-- Secondary Controls (Skip / Undo / Cancel) -->
+      <div id="secondaryControls" class="grid grid-cols-3 gap-2 hidden">
+        <button type="button" onclick="undoLastStep()"
+          class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-xs font-bold text-slate-200 btn-press transition">
+          1つ戻す
+        </button>
+        <button type="button" onclick="skipCurrentStep()"
+          class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-xs font-bold text-amber-300 btn-press transition">
+          スキップ
+        </button>
+        <button type="button" onclick="requestCancelJob()"
+          class="py-2.5 px-2 rounded-xl bg-slate-800 hover:bg-rose-950/70 border border-rose-800/60 text-xs font-bold text-rose-400 btn-press transition">
+          案件破棄
+        </button>
+      </div>
+    </main>
+
+    <!-- 3. Today's Summary Card -->
+    <section aria-label="本日の実績サマリー" class="bg-[#1E293B] border border-slate-700/70 rounded-2xl p-3.5 shadow-md">
+      <div class="flex items-center justify-between mb-2.5">
+        <h2 class="text-xs font-extrabold text-slate-300 tracking-wide flex items-center gap-1.5">
+          <span>📊 本日の実績サマリー</span>
+          <span id="todayDateLabel" class="text-[11px] font-semibold text-slate-400"></span>
+        </h2>
+        <button type="button" onclick="downloadCSV()"
+          class="text-xs font-extrabold px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white btn-press transition flex items-center gap-1">
+          <span>CSV出力</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <div class="bg-[#0F172A] rounded-xl p-2.5 border border-slate-800">
+          <div class="text-[11px] text-slate-400 font-semibold">完了件数 / 合計売上</div>
+          <div class="mt-0.5 flex items-baseline gap-2">
+            <span id="sumCount" class="text-lg font-extrabold text-white tabular-nums">0件</span>
+            <span id="sumReward" class="text-lg font-extrabold accent-text tabular-nums">¥0</span>
+          </div>
+        </div>
+        <div class="bg-[#0F172A] rounded-xl p-2.5 border border-slate-800">
+          <div class="text-[11px] text-slate-400 font-semibold">平均時給換算</div>
+          <div class="mt-0.5 flex items-baseline gap-1">
+            <span id="sumHourly" class="text-lg font-extrabold text-amber-400 tabular-nums">¥0</span>
+            <span class="text-xs text-slate-400 font-bold">/h</span>
+          </div>
+        </div>
+        <div class="bg-[#0F172A] rounded-xl p-2.5 border border-slate-800">
+          <div class="text-[11px] text-slate-400 font-semibold">総稼働時間</div>
+          <div id="sumDuration" class="mt-0.5 text-base font-extrabold text-slate-100 tabular-nums">0分</div>
+        </div>
+        <div class="bg-[#0F172A] rounded-xl p-2.5 border border-slate-800">
+          <div class="text-[11px] text-slate-400 font-semibold">平均1件あたり時間</div>
+          <div id="sumAvgTime" class="mt-0.5 text-base font-extrabold text-slate-100 tabular-nums">--:--</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Delivery History List -->
+    <section aria-label="配達履歴" class="flex flex-col gap-2">
+      <div class="flex items-center justify-between px-1">
+        <h2 class="text-xs font-extrabold text-slate-300 tracking-wide">🕒 配達履歴（新しい順）</h2>
+        <span id="historyTotalBadge" class="text-[11px] font-bold text-slate-400">全 0 件</span>
+      </div>
+
+      <div id="historyList" class="flex flex-col gap-2.5">
+        <!-- Populated dynamically -->
+      </div>
+    </section>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: Reward Input & Quick Numpad Modal (On Delivery Complete)     -->
+  <!-- ===================================================================== -->
+  <div id="rewardModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-end sm:items-center justify-center p-2">
+    <div class="bg-[#1E293B] border border-slate-600 rounded-3xl w-full max-w-md p-4 shadow-2xl flex flex-col gap-3 max-h-[94vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <span id="modalPlatformBadge" class="text-[11px] font-extrabold px-2 py-0.5 rounded-md accent-bg">Uber Eats</span>
+          <h3 class="text-base font-extrabold text-white mt-1">配達完了！報酬を入力</h3>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] text-slate-400 font-semibold">総所要時間</div>
+          <div id="modalTotalTime" class="text-lg font-extrabold text-white tabular-nums">00:00</div>
+        </div>
+      </div>
+
+      <!-- Segment Breakdown & Distance Summary -->
+      <div class="grid grid-cols-4 gap-1 bg-[#0F172A] rounded-2xl p-2 border border-slate-800 text-center text-[11px]">
+        <div>
+          <div class="text-slate-400">向かい</div>
+          <div id="modalSeg0" class="font-bold text-slate-200 tabular-nums">--:--</div>
+        </div>
+        <div>
+          <div class="text-slate-400">店待ち</div>
+          <div id="modalSeg1" class="font-bold text-slate-200 tabular-nums">--:--</div>
+        </div>
+        <div>
+          <div class="text-slate-400">配達</div>
+          <div id="modalSeg2" class="font-bold text-slate-200 tabular-nums">--:--</div>
+        </div>
+        <div>
+          <div class="text-slate-400">直線距離</div>
+          <div id="modalDist" class="font-bold text-sky-400 tabular-nums">-- km</div>
+        </div>
+      </div>
+
+      <!-- Reward Display & Live Hourly Rate -->
+      <div class="bg-[#0F172A] rounded-2xl p-3 border-2 accent-border flex items-center justify-between">
+        <div>
+          <div class="text-[11px] font-bold text-slate-400">報酬額（円）</div>
+          <div class="flex items-baseline gap-1">
+            <span class="text-xl font-extrabold text-slate-400">¥</span>
+            <span id="rewardDisplay" class="text-3xl font-extrabold text-white tabular-nums">0</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] font-bold text-slate-400">時給換算</div>
+          <div class="text-xl font-extrabold text-amber-400 tabular-nums">
+            <span id="modalHourlyRate">¥0</span><span class="text-xs text-slate-400">/h</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Add Buttons -->
+      <div class="grid grid-cols-4 gap-1.5">
+        <button type="button" onclick="addRewardAmount(100)" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-extrabold text-emerald-300 btn-press">+100</button>
+        <button type="button" onclick="addRewardAmount(300)" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-extrabold text-emerald-300 btn-press">+300</button>
+        <button type="button" onclick="addRewardAmount(500)" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-extrabold text-emerald-300 btn-press">+500</button>
+        <button type="button" onclick="clearRewardAmount()" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-extrabold text-rose-300 btn-press">クリア</button>
+      </div>
+
+      <!-- Custom One-Handed Numpad -->
+      <div class="grid grid-cols-3 gap-1.5">
+        <button type="button" onclick="pressDigit('1')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">1</button>
+        <button type="button" onclick="pressDigit('2')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">2</button>
+        <button type="button" onclick="pressDigit('3')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">3</button>
+        <button type="button" onclick="pressDigit('4')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">4</button>
+        <button type="button" onclick="pressDigit('5')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">5</button>
+        <button type="button" onclick="pressDigit('6')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">6</button>
+        <button type="button" onclick="pressDigit('7')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">7</button>
+        <button type="button" onclick="pressDigit('8')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">8</button>
+        <button type="button" onclick="pressDigit('9')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">9</button>
+        <button type="button" onclick="pressDigit('00')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-base font-extrabold text-slate-200 btn-press">00</button>
+        <button type="button" onclick="pressDigit('0')" class="py-3 rounded-xl bg-slate-800 active:bg-slate-600 text-lg font-extrabold text-white btn-press">0</button>
+        <button type="button" onclick="backspaceDigit()" class="py-3 rounded-xl bg-slate-700 active:bg-slate-600 text-base font-extrabold text-amber-300 btn-press">⌫ 削除</button>
+      </div>
+
+      <!-- Condition Tags -->
+      <div>
+        <div class="text-[11px] font-bold text-slate-400 mb-1.5">条件タグ（複数選択可）</div>
+        <div id="tagContainer" class="flex flex-wrap gap-1.5">
+          <button type="button" data-tag="ピーク" onclick="toggleTag(this)" class="tag-chip px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600">🔥 ピーク</button>
+          <button type="button" data-tag="ダブル" onclick="toggleTag(this)" class="tag-chip px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600">📦 ダブル</button>
+          <button type="button" data-tag="現金" onclick="toggleTag(this)" class="tag-chip px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600">💴 現金</button>
+          <button type="button" data-tag="タワマン/難所" onclick="toggleTag(this)" class="tag-chip px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600">🏢 タワマン/難所</button>
+          <button type="button" data-tag="ロング" onclick="toggleTag(this)" class="tag-chip px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600">🛣 ロング</button>
+          <button type="button" data-tag="雨天" onclick="toggleTag(this)" class="tag-chip px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-600">☔ 雨天</button>
+        </div>
+      </div>
+
+      <!-- Memo Input -->
+      <div>
+        <input id="memoInput" type="text" placeholder="メモ（店名・エリア・クエスト等）"
+          class="w-full bg-[#0F172A] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-slate-400">
+      </div>
+
+      <!-- Save Buttons -->
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button type="button" onclick="saveCompletedJob(false)"
+          class="col-span-1 py-3.5 px-2 rounded-2xl bg-slate-800 border border-slate-600 text-xs font-extrabold text-slate-300 btn-press">
+          金額なしで保存
+        </button>
+        <button type="button" onclick="saveCompletedJob(true)"
+          class="col-span-2 py-3.5 px-3 rounded-2xl accent-bg text-sm font-extrabold shadow-lg btn-press">
+          確定して保存
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: Data Management & Export Modal                               -->
+  <!-- ===================================================================== -->
+  <div id="dataModal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-3">
+    <div class="bg-[#1E293B] border border-slate-600 rounded-3xl w-full max-w-md p-4 shadow-2xl flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">データ出力・バックアップ管理</h3>
+        <button type="button" onclick="closeDataModal()" class="p-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold px-2.5">閉じる</button>
+      </div>
+
+      <p class="text-xs text-slate-400 leading-relaxed">
+        記録データはブラウザ内（localStorage）に自動保存されます。ExcelやPythonでの分析にはCSV出力をご利用ください。
+      </p>
+
+      <div class="flex flex-col gap-2">
+        <button type="button" onclick="downloadCSV()"
+          class="w-full py-3.5 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-extrabold btn-press flex items-center justify-center gap-2">
+          <span>📥 CSVダウンロード（Excel対応 UTF-8 BOM）</span>
+        </button>
+
+        <button type="button" onclick="downloadJSON()"
+          class="w-full py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-extrabold btn-press">
+          💾 JSONバックアップを保存
+        </button>
+
+        <label class="w-full py-3 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-extrabold btn-press text-center cursor-pointer">
+          📂 JSONバックアップから復元
+          <input type="file" accept=".json,application/json" onchange="importJSON(event)" class="hidden">
+        </label>
+
+        <div class="border-t border-slate-700 my-1"></div>
+
+        <button id="clearAllBtn" type="button" onclick="handleClearAllHistory()"
+          class="w-full py-3 px-4 rounded-2xl bg-rose-950/70 hover:bg-rose-900/80 border border-rose-700 text-rose-300 text-xs font-extrabold btn-press">
+          🗑 全履歴データを削除する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- Custom Confirmation / Toast Banner (No alert() / confirm())           -->
+  <!-- ===================================================================== -->
+  <div id="confirmBar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-slate-900 border-2 border-rose-500 rounded-2xl p-3.5 shadow-2xl hidden flex-col gap-2.5">
+    <div id="confirmMessage" class="text-xs font-extrabold text-white"></div>
+    <div class="flex justify-end gap-2">
+      <button type="button" onclick="hideConfirmBar()" class="px-3 py-1.5 rounded-xl bg-slate-800 text-xs font-bold text-slate-300">やめる</button>
+      <button id="confirmYesBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-rose-600 text-xs font-extrabold text-white">実行する</button>
+    </div>
+  </div>
+
+  <div id="toastBanner" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-slate-900/95 border border-slate-600 text-white text-xs font-extrabold px-4 py-2.5 rounded-full shadow-xl hidden transition-opacity">
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Constants & Platform Themes
+    // =========================================================================
+    const STORAGE_KEY_ACTIVE = 'delivery_tracker_active_v1';
+    const STORAGE_KEY_HISTORY = 'delivery_tracker_history_v1';
+    const STORAGE_KEY_PLATFORM = 'delivery_tracker_platform_v1';
+
+    const PLATFORMS = {
+      'Uber Eats': {
+        accent: '#06C167',
+        soft: 'rgba(6, 193, 103, 0.16)',
+        text: '#052E16'
+      },
+      'ロケットナウ': {
+        accent: '#FF6B00',
+        soft: 'rgba(255, 107, 0, 0.16)',
+        text: '#FFFFFF'
+      },
+      '出前館': {
+        accent: '#E60012',
+        soft: 'rgba(230, 0, 18, 0.16)',
+        text: '#FFFFFF'
+      },
+      'Amazon Flex': {
+        accent: '#00A8E1',
+        soft: 'rgba(0, 168, 225, 0.16)',
+        text: '#042F49'
+      }
+    };
+
+    const STEP_CONFIG = [
+      {
+        status: '待機中',
+        btnTitle: '1. 受諾（計測開始）',
+        btnSub: 'タップでタイマー開始＆現在地GPS記録'
+      },
+      {
+        status: '店舗へ移動中',
+        btnTitle: '2. 店舗到着',
+        btnSub: '向かい時間を確定し、店舗位置GPSを記録'
+      },
+      {
+        status: '店舗で調理待ち',
+        btnTitle: '3. 商品受取',
+        btnSub: '店待ち時間を確定し、配達フェーズへ'
+      },
+      {
+        status: '配達先へ移動中',
+        btnTitle: '4. 配達完了',
+        btnSub: 'ドロップ時間確定＆報酬入力へ進む'
+      }
+    ];
+
+    // =========================================================================
+    // 2. Application State
+    // =========================================================================
+    let selectedPlatform = localStorage.getItem(STORAGE_KEY_PLATFORM) || 'Uber Eats';
+    if (!PLATFORMS[selectedPlatform]) selectedPlatform = 'Uber Eats';
+
+    // activeJob structure:
+    // {
+    //   id: string,
+    //   platform: string,
+    //   step: 1 | 2 | 3, // 1: accepted (heading to store), 2: arrived at store, 3: picked up (heading to drop)
+    //   timestamps: { accept: number|null, arrive: number|null, pickup: number|null, complete: number|null },
+    //   gps: { accept: obj|null, arrive: obj|null, pickup: obj|null, complete: obj|null }
+    // }
+    let activeJob = null;
+    let pendingCompletedJob = null;
+    let historyList = [];
+    let timerInterval = null;
+    let rewardStr = '0';
+
+    // =========================================================================
+    // 3. Initialization & Persistence
+    // =========================================================================
+    function init() {
+      try {
+        const savedHistory = localStorage.getItem(STORAGE_KEY_HISTORY);
+        if (savedHistory) {
+          historyList = JSON.parse(savedHistory) || [];
+        }
+      } catch (e) {
+        console.error('履歴の読み込みに失敗:', e);
+        historyList = [];
+      }
+
+      try {
+        const savedActive = localStorage.getItem(STORAGE_KEY_ACTIVE);
+        if (savedActive) {
+          activeJob = JSON.parse(savedActive);
+          if (activeJob && activeJob.platform && PLATFORMS[activeJob.platform]) {
+            selectedPlatform = activeJob.platform;
+          }
+        }
+      } catch (e) {
+        console.error('進行中データの読み込みに失敗:', e);
+        activeJob = null;
+      }
+
+      applyPlatformTheme(selectedPlatform);
+      updateTodayDateLabel();
+      renderActiveState();
+      renderSummary();
+      renderHistory();
+      startTimerLoop();
+      checkInitialGPSPermission();
+    }
+
+    function persistActive() {
+      try {
+        if (activeJob) {
+          localStorage.setItem(STORAGE_KEY_ACTIVE, JSON.stringify(activeJob));
+        } else {
+          localStorage.removeItem(STORAGE_KEY_ACTIVE);
+        }
+      } catch (e) {
+        console.error('進行中データの保存に失敗:', e);
+      }
+    }
+
+    function persistHistory() {
+      try {
+        localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(historyList));
+      } catch (e) {
+        console.error('履歴の保存に失敗:', e);
+        showToast('保存容量の上限に達した可能性があります');
+      }
+    }
+
+    // =========================================================================
+    // 4. Haptics & Toast Feedback
+    // =========================================================================
+    function triggerHaptic() {
+      try {
+        if (navigator.vibrate) {
+          navigator.vibrate(40);
+        }
+      } catch (_) {}
+    }
+
+    let toastTimeout = null;
+    function showToast(msg) {
+      const el = document.getElementById('toastBanner');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.add('hidden');
+      }, 2600);
+    }
+
+    // =========================================================================
+    // 5. Platform Theme Switching
+    // =========================================================================
+    function selectPlatform(platformName) {
+      if (!PLATFORMS[platformName]) return;
+      triggerHaptic();
+      selectedPlatform = platformName;
+      localStorage.setItem(STORAGE_KEY_PLATFORM, platformName);
+
+      // If a job is currently active, also update its platform label if user switched tabs
+      if (activeJob) {
+        activeJob.platform = platformName;
+        persistActive();
+      }
+      applyPlatformTheme(platformName);
+      renderActiveState();
+    }
+
+    function applyPlatformTheme(platformName) {
+      const theme = PLATFORMS[platformName] || PLATFORMS['Uber Eats'];
+      document.documentElement.style.setProperty('--accent', theme.accent);
+      document.documentElement.style.setProperty('--accent-soft', theme.soft);
+      document.documentElement.style.setProperty('--accent-text', theme.text);
+
+      document.querySelectorAll('.platform-tab').forEach(btn => {
+        const isSelected = btn.getAttribute('data-platform') === platformName;
+        if (isSelected) {
+          btn.style.backgroundColor = theme.accent;
+          btn.style.color = theme.text;
+          btn.classList.add('shadow-md');
+        } else {
+          btn.style.backgroundColor = '#0F172A';
+          btn.style.color = '#CBD5E1';
+          btn.classList.remove('shadow-md');
+        }
+      });
+
+      const badge = document.getElementById('activePlatformBadge');
+      if (badge) badge.textContent = platformName;
+    }
+
+    // =========================================================================
+    // 6. Geolocation (Non-blocking Asynchronous GPS Capture)
+    // =========================================================================
+    function setGPSBadge(state, label) {
+      const dot = document.getElementById('gpsDot');
+      const text = document.getElementById('gpsLabel');
+      text.textContent = label;
+      dot.className = 'w-2 h-2 rounded-full';
+      if (state === 'ok') {
+        dot.classList.add('bg-emerald-400');
+      } else if (state === 'loading') {
+        dot.classList.add('bg-sky-400', 'animate-ping');
+      } else if (state === 'error') {
+        dot.classList.add('bg-rose-400');
+      } else {
+        dot.classList.add('bg-amber-400');
+      }
+    }
+
+    function checkInitialGPSPermission() {
+      if (!('geolocation' in navigator)) {
+        setGPSBadge('error', 'GPS非対応');
+        return;
+      }
+      if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then(res => {
+          if (res.state === 'granted') setGPSBadge('ok', 'GPS準備OK');
+          else if (res.state === 'denied') setGPSBadge('error', 'GPS拒否');
+          else setGPSBadge('idle', 'GPS未許可');
+        }).catch(() => {});
+      }
+    }
+
+    function captureGPSForStep(jobRef, stepKey, stepLabelJa) {
+      const infoEl = document.getElementById('gpsCaptureInfo');
+      if (!('geolocation' in navigator)) {
+        setGPSBadge('error', 'GPS非対応');
+        infoEl.textContent = `[${stepLabelJa}] GPS非対応ブラウザのため時刻のみ記録`;
+        return;
+      }
+
+      setGPSBadge('loading', 'GPS測位中...');
+      infoEl.textContent = `[${stepLabelJa}] GPS位置情報を取得中...`;
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+            acc: Math.round(pos.coords.accuracy || 0),
+            capturedAt: Date.now()
+          };
+          setGPSBadge('ok', `GPS ±${coords.acc}m`);
+
+          // Attach to activeJob or pendingCompletedJob if still matching ID
+          if (activeJob && activeJob.id === jobRef.id) {
+            activeJob.gps[stepKey] = coords;
+            persistActive();
+          }
+          if (pendingCompletedJob && pendingCompletedJob.id === jobRef.id) {
+            pendingCompletedJob.gps[stepKey] = coords;
+            updateModalDistance();
+          }
+
+          infoEl.textContent = `[${stepLabelJa}] GPS記録済 (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)} / ±${coords.acc}m)`;
+        },
+        (err) => {
+          let reason = 'タイムアウト/取得失敗';
+          if (err.code === 1) reason = '位置情報許可なし';
+          else if (err.code === 2) reason = '位置特定不可';
+          setGPSBadge('error', 'GPS失敗');
+          infoEl.textContent = `[${stepLabelJa}] ${reason}（時刻のみ記録済）`;
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 6000,
+          maximumAge: 10000
+        }
+      );
+    }
+
+    function testGPS() {
+      triggerHaptic();
+      if (!('geolocation' in navigator)) {
+        showToast('この端末はGPSに対応していません');
+        return;
+      }
+      setGPSBadge('loading', '測位テスト中');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const acc = Math.round(pos.coords.accuracy || 0);
+          setGPSBadge('ok', `GPS ±${acc}m`);
+          showToast(`GPS取得成功: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} (±${acc}m)`);
+        },
+        (err) => {
+          setGPSBadge('error', 'GPSエラー');
+          showToast(`GPS取得失敗 (${err.message || '許可設定を確認してください'})`);
+        },
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 0 }
+      );
+    }
+
+    // Haversine formula to calculate straight-line distance in km
+    function calcDistanceKm(coordA, coordB) {
+      if (!coordA || !coordB || coordA.lat == null || coordB.lat == null) return null;
+      const toRad = (deg) => (deg * Math.PI) / 180;
+      const R = 6371; // Earth radius in km
+      const dLat = toRad(coordB.lat - coordA.lat);
+      const dLon = toRad(coordB.lng - coordA.lng);
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(toRad(coordA.lat)) * Math.cos(toRad(coordB.lat)) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return Number((R * c).toFixed(2));
+    }
+
+    // =========================================================================
+    // 7. 4-Step Delivery Workflow Controls
+    // =========================================================================
+    function handleMainAction() {
+      triggerHaptic();
+      const now = Date.now();
+
+      if (!activeJob) {
+        // Step 0 -> Step 1: Accept Order
+        activeJob = {
+          id: 'job_' + now,
+          platform: selectedPlatform,
+          step: 1,
+          timestamps: {
+            accept: now,
+            arrive: null,
+            pickup: null,
+            complete: null
+          },
+          gps: {
+            accept: null,
+            arrive: null,
+            pickup: null,
+            complete: null
+          }
+        };
+        persistActive();
+        renderActiveState();
+        captureGPSForStep(activeJob, 'accept', '受諾');
+        return;
+      }
+
+      if (activeJob.step === 1) {
+        // Step 1 -> Step 2: Arrived at Store
+        activeJob.timestamps.arrive = now;
+        activeJob.step = 2;
+        persistActive();
+        renderActiveState();
+        captureGPSForStep(activeJob, 'arrive', '店舗到着');
+        return;
+      }
+
+      if (activeJob.step === 2) {
+        // Step 2 -> Step 3: Picked Up Food
+        activeJob.timestamps.pickup = now;
+        activeJob.step = 3;
+        persistActive();
+        renderActiveState();
+        captureGPSForStep(activeJob, 'pickup', '商品受取');
+        return;
+      }
+
+      if (activeJob.step === 3) {
+        // Step 3 -> Step 4: Delivery Completed -> Open Reward Modal
+        activeJob.timestamps.complete = now;
+        pendingCompletedJob = JSON.parse(JSON.stringify(activeJob));
+        captureGPSForStep(pendingCompletedJob, 'complete', '配達完了');
+        openRewardModal(pendingCompletedJob);
+      }
+    }
+
+    function skipCurrentStep() {
+      if (!activeJob) return;
+      triggerHaptic();
+      const now = Date.now();
+
+      if (activeJob.step === 1) {
+        // Skip Arrive -> move to Pickup (arrive timestamp equals accept so to_store = 0)
+        activeJob.timestamps.arrive = activeJob.timestamps.accept;
+        activeJob.step = 2;
+        persistActive();
+        renderActiveState();
+        showToast('「店舗到着」をスキップしました');
+      } else if (activeJob.step === 2) {
+        // Skip Pickup -> move to Drop (pickup timestamp equals arrive so wait_store = 0)
+        activeJob.timestamps.pickup = activeJob.timestamps.arrive || activeJob.timestamps.accept;
+        activeJob.step = 3;
+        persistActive();
+        renderActiveState();
+        showToast('「商品受取」をスキップしました');
+      } else if (activeJob.step === 3) {
+        // Treat skip on final step as complete
+        handleMainAction();
+      }
+    }
+
+    function undoLastStep() {
+      if (!activeJob) return;
+      triggerHaptic();
+
+      if (activeJob.step === 3) {
+        activeJob.timestamps.pickup = null;
+        activeJob.gps.pickup = null;
+        activeJob.step = 2;
+        persistActive();
+        renderActiveState();
+        showToast('「店舗で調理待ち」に戻しました');
+      } else if (activeJob.step === 2) {
+        activeJob.timestamps.arrive = null;
+        activeJob.gps.arrive = null;
+        activeJob.step = 1;
+        persistActive();
+        renderActiveState();
+        showToast('「店舗へ移動中」に戻しました');
+      } else if (activeJob.step === 1) {
+        requestCancelJob();
+      }
+    }
+
+    function requestCancelJob() {
+      if (!activeJob) return;
+      triggerHaptic();
+      showConfirmBar('進行中の案件計測を破棄しますか？（履歴には残りません）', () => {
+        activeJob = null;
+        persistActive();
+        renderActiveState();
+        document.getElementById('gpsCaptureInfo').textContent = '案件を破棄しました';
+        showToast('計測を破棄しました');
+      });
+    }
+
+    // =========================================================================
+    // 8. Real-Time Timer & UI Rendering
+    // =========================================================================
+    function formatMMSS(sec) {
+      if (sec == null || isNaN(sec) || sec < 0) return '--:--';
+      const s = Math.floor(sec);
+      const mins = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+    }
+
+    function formatDurationJa(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      if (h > 0) return `${h}時間${m}分`;
+      return `${m}分`;
+    }
+
+    function startTimerLoop() {
+      if (timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(updateTimerNumbers, 500);
+      updateTimerNumbers();
+    }
+
+    function updateTimerNumbers() {
+      const totalEl = document.getElementById('totalTimerDisplay');
+      const seg0El = document.getElementById('seg0Display');
+      const seg1El = document.getElementById('seg1Display');
+      const seg2El = document.getElementById('seg2Display');
+
+      if (!activeJob || !activeJob.timestamps.accept) {
+        totalEl.textContent = '00:00';
+        seg0El.textContent = '--:--';
+        seg1El.textContent = '--:--';
+        seg2El.textContent = '--:--';
+        return;
+      }
+
+      const now = Date.now();
+      const tAccept = activeJob.timestamps.accept;
+      const tArrive = activeJob.timestamps.arrive;
+      const tPickup = activeJob.timestamps.pickup;
+
+      const totalSec = (now - tAccept) / 1000;
+      totalEl.textContent = formatMMSS(totalSec);
+
+      if (activeJob.step === 1) {
+        seg0El.textContent = formatMMSS((now - tAccept) / 1000);
+        seg1El.textContent = '--:--';
+        seg2El.textContent = '--:--';
+      } else if (activeJob.step === 2) {
+        seg0El.textContent = formatMMSS((tArrive - tAccept) / 1000);
+        seg1El.textContent = formatMMSS((now - tArrive) / 1000);
+        seg2El.textContent = '--:--';
+      } else if (activeJob.step === 3) {
+        seg0El.textContent = formatMMSS((tArrive - tAccept) / 1000);
+        seg1El.textContent = formatMMSS((tPickup - tArrive) / 1000);
+        seg2El.textContent = formatMMSS((now - tPickup) / 1000);
+      }
+    }
+
+    function renderActiveState() {
+      const stepIdx = activeJob ? activeJob.step : 0;
+      const cfg = STEP_CONFIG[stepIdx];
+
+      document.getElementById('statusText').textContent = cfg.status;
+      document.getElementById('mainBtnTitle').textContent = cfg.btnTitle;
+      document.getElementById('mainBtnSub').textContent = cfg.btnSub;
+      document.getElementById('activePlatformBadge').textContent = selectedPlatform;
+
+      const secControls = document.getElementById('secondaryControls');
+      if (stepIdx > 0) {
+        secControls.classList.remove('hidden');
+      } else {
+        secControls.classList.add('hidden');
+      }
+
+      // Highlight Step Pills
+      for (let i = 0; i < 4; i++) {
+        const pill = document.getElementById(`stepPill${i}`);
+        pill.className = 'py-1 rounded-lg transition';
+        if (i === stepIdx) {
+          pill.classList.add('accent-bg', 'font-extrabold');
+        } else if (i < stepIdx) {
+          pill.classList.add('bg-slate-700', 'text-emerald-300');
+        } else {
+          pill.classList.add('bg-slate-800', 'text-slate-400');
+        }
+      }
+
+      updateTimerNumbers();
+    }
+
+    // =========================================================================
+    // 9. Reward Input Modal & Custom Numpad
+    // =========================================================================
+    function computeSegments(job) {
+      const tAccept = job.timestamps.accept;
+      const tArrive = job.timestamps.arrive || tAccept;
+      const tPickup = job.timestamps.pickup || tArrive;
+      const tComplete = job.timestamps.complete || Date.now();
+
+      const toStoreSec = Math.max(0, Math.round((tArrive - tAccept) / 1000));
+      const waitStoreSec = Math.max(0, Math.round((tPickup - tArrive) / 1000));
+      const toDropSec = Math.max(0, Math.round((tComplete - tPickup) / 1000));
+      const totalSec = Math.max(1, Math.round((tComplete - tAccept) / 1000));
+
+      return { toStoreSec, waitStoreSec, toDropSec, totalSec };
+    }
+
+    function openRewardModal(job) {
+      rewardStr = '0';
+      document.getElementById('memoInput').value = '';
+      document.querySelectorAll('.tag-chip').forEach(btn => {
+        btn.classList.remove('accent-bg', 'accent-border');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-600');
+      });
+
+      const segs = computeSegments(job);
+      document.getElementById('modalPlatformBadge').textContent = job.platform;
+      document.getElementById('modalTotalTime').textContent = formatMMSS(segs.totalSec);
+      document.getElementById('modalSeg0').textContent = formatMMSS(segs.toStoreSec);
+      document.getElementById('modalSeg1').textContent = formatMMSS(segs.waitStoreSec);
+      document.getElementById('modalSeg2').textContent = formatMMSS(segs.toDropSec);
+
+      updateModalDistance();
+      updateRewardDisplay();
+
+      const modal = document.getElementById('rewardModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function updateModalDistance() {
+      if (!pendingCompletedJob) return;
+      const startCoord = pendingCompletedJob.gps.pickup || pendingCompletedJob.gps.arrive || pendingCompletedJob.gps.accept;
+      const endCoord = pendingCompletedJob.gps.complete;
+      const dist = calcDistanceKm(startCoord, endCoord);
+      document.getElementById('modalDist').textContent = dist != null ? `${dist} km` : '-- km';
+    }
+
+    function closeRewardModal() {
+      const modal = document.getElementById('rewardModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function pressDigit(d) {
+      triggerHaptic();
+      if (rewardStr === '0') {
+        rewardStr = (d === '0' || d === '00') ? '0' : d;
+      } else {
+        if (rewardStr.length >= 6) return;
+        rewardStr += d;
+      }
+      updateRewardDisplay();
+    }
+
+    function addRewardAmount(val) {
+      triggerHaptic();
+      const current = parseInt(rewardStr, 10) || 0;
+      rewardStr = String(Math.min(999999, current + val));
+      updateRewardDisplay();
+    }
+
+    function clearRewardAmount() {
+      triggerHaptic();
+      rewardStr = '0';
+      updateRewardDisplay();
+    }
+
+    function backspaceDigit() {
+      triggerHaptic();
+      if (rewardStr.length <= 1) {
+        rewardStr = '0';
+      } else {
+        rewardStr = rewardStr.slice(0, -1);
+      }
+      updateRewardDisplay();
+    }
+
+    function updateRewardDisplay() {
+      const amount = parseInt(rewardStr, 10) || 0;
+      document.getElementById('rewardDisplay').textContent = amount.toLocaleString();
+
+      if (pendingCompletedJob) {
+        const segs = computeSegments(pendingCompletedJob);
+        const hourly = amount > 0 ? Math.round((amount / segs.totalSec) * 3600) : 0;
+        document.getElementById('modalHourlyRate').textContent = `¥${hourly.toLocaleString()}`;
+      }
+    }
+
+    function toggleTag(btn) {
+      triggerHaptic();
+      const isSelected = btn.classList.contains('accent-bg');
+      if (isSelected) {
+        btn.classList.remove('accent-bg', 'accent-border');
+        btn.classList.add('bg-slate-800', 'text-slate-300', 'border-slate-600');
+      } else {
+        btn.classList.remove('bg-slate-800', 'text-slate-300', 'border-slate-600');
+        btn.classList.add('accent-bg', 'accent-border');
+      }
+    }
+
+    function saveCompletedJob(includeReward) {
+      if (!pendingCompletedJob) return;
+      triggerHaptic();
+
+      const job = pendingCompletedJob;
+      const segs = computeSegments(job);
+      const reward = includeReward ? (parseInt(rewardStr, 10) || 0) : 0;
+      const hourlyRate = reward > 0 ? Math.round((reward / segs.totalSec) * 3600) : 0;
+
+      const startCoord = job.gps.pickup || job.gps.arrive || job.gps.accept;
+      const endCoord = job.gps.complete;
+      const distanceKm = calcDistanceKm(startCoord, endCoord);
+
+      const selectedTags = [];
+      document.querySelectorAll('.tag-chip.accent-bg').forEach(btn => {
+        selectedTags.push(btn.getAttribute('data-tag'));
+      });
+      const memo = document.getElementById('memoInput').value.trim();
+
+      const record = {
+        id: job.id,
+        dateStr: formatDateYMD(job.timestamps.accept),
+        platform: job.platform,
+        timestamps: job.timestamps,
+        gps: job.gps,
+        toStoreSec: segs.toStoreSec,
+        waitStoreSec: segs.waitStoreSec,
+        toDropSec: segs.toDropSec,
+        totalSec: segs.totalSec,
+        reward: reward,
+        hourlyRate: hourlyRate,
+        distanceKm: distanceKm,
+        tags: selectedTags,
+        memo: memo
+      };
+
+      historyList.unshift(record);
+      persistHistory();
+
+      activeJob = null;
+      pendingCompletedJob = null;
+      persistActive();
+
+      closeRewardModal();
+      renderActiveState();
+      renderSummary();
+      renderHistory();
+
+      document.getElementById('gpsCaptureInfo').textContent = '配達記録を保存しました';
+      showToast(reward > 0 ? `¥${reward.toLocaleString()}（時給換算 ¥${hourlyRate.toLocaleString()}）で保存しました` : '配達時間を保存しました');
+    }
+
+    // =========================================================================
+    // 10. Summary & History Rendering
+    // =========================================================================
+    function formatDateYMD(ts) {
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function formatTimeHMS(ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    }
+
+    function formatTimeHM(ts) {
+      if (!ts) return '--:--';
+      const d = new Date(ts);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function updateTodayDateLabel() {
+      document.getElementById('todayDateLabel').textContent = `(${formatDateYMD(Date.now())})`;
+    }
+
+    function renderSummary() {
+      const today = formatDateYMD(Date.now());
+      const todayRecords = historyList.filter(r => r.dateStr === today);
+
+      const count = todayRecords.length;
+      const totalReward = todayRecords.reduce((acc, r) => acc + (r.reward || 0), 0);
+      const totalSec = todayRecords.reduce((acc, r) => acc + (r.totalSec || 0), 0);
+
+      const avgHourly = totalSec > 0 && totalReward > 0
+        ? Math.round((totalReward / totalSec) * 3600)
+        : 0;
+      const avgSecPerJob = count > 0 ? Math.round(totalSec / count) : null;
+
+      document.getElementById('sumCount').textContent = `${count}件`;
+      document.getElementById('sumReward').textContent = `¥${totalReward.toLocaleString()}`;
+      document.getElementById('sumHourly').textContent = `¥${avgHourly.toLocaleString()}`;
+      document.getElementById('sumDuration').textContent = formatDurationJa(totalSec);
+      document.getElementById('sumAvgTime').textContent = avgSecPerJob != null ? formatMMSS(avgSecPerJob) : '--:--';
+    }
+
+    function escapeHTML(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function buildMapLink(coord, label) {
+      if (!coord || coord.lat == null || coord.lng == null) return '';
+      const url = `https://www.google.com/maps?q=${coord.lat},${coord.lng}`;
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 text-[11px] font-bold text-sky-400 hover:underline bg-sky-950/50 border border-sky-800/60 px-2 py-0.5 rounded-lg">📍${label}</a>`;
+    }
+
+    function renderHistory() {
+      const listEl = document.getElementById('historyList');
+      document.getElementById('historyTotalBadge').textContent = `全 ${historyList.length} 件`;
+
+      if (historyList.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-[#1E293B]/60 border border-dashed border-slate-700 rounded-2xl p-6 text-center text-xs text-slate-400">
+            まだ配達履歴がありません。<br>上の「1. 受諾（計測開始）」から記録を始めましょう。
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = historyList.map(rec => {
+        const theme = PLATFORMS[rec.platform] || PLATFORMS['Uber Eats'];
+        const startTime = formatTimeHM(rec.timestamps.accept);
+        const endTime = formatTimeHM(rec.timestamps.complete);
+
+        const storeMap = buildMapLink(rec.gps?.arrive || rec.gps?.pickup, '店舗');
+        const dropMap = buildMapLink(rec.gps?.complete, '配達先');
+        const distBadge = rec.distanceKm != null
+          ? `<span class="text-[11px] font-bold text-slate-300 bg-slate-800 px-2 py-0.5 rounded-lg">📏 約${rec.distanceKm}km</span>`
+          : '';
+
+        const tagsHtml = (rec.tags && rec.tags.length > 0)
+          ? rec.tags.map(t => `<span class="text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700 px-1.5 py-0.5 rounded-md">${escapeHTML(t)}</span>`).join('')
+          : '';
+
+        const memoHtml = rec.memo
+          ? `<div class="text-[11px] text-slate-300 bg-slate-900/80 rounded-lg px-2 py-1 mt-1.5 border border-slate-800">📝 ${escapeHTML(rec.memo)}</div>`
+          : '';
+
+        return `
+          <article class="bg-[#1E293B] border border-slate-700/80 rounded-2xl p-3 shadow-sm flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-md" style="background-color:${theme.accent}; color:${theme.text};">${escapeHTML(rec.platform)}</span>
+                <span class="text-xs font-bold text-slate-300 tabular-nums">${escapeHTML(rec.dateStr)} ${startTime}→${endTime}</span>
+              </div>
+              <button type="button" onclick="deleteHistoryItem('${escapeHTML(rec.id)}')"
+                class="text-[11px] font-bold text-slate-400 hover:text-rose-400 px-2 py-0.5 rounded-lg bg-slate-800/80">
+                削除
+              </button>
+            </div>
+
+            <div class="flex items-baseline justify-between bg-[#0F172A] rounded-xl px-3 py-2 border border-slate-800">
+              <div>
+                <span class="text-[10px] text-slate-400 font-bold block">総所要時間</span>
+                <span class="text-lg font-extrabold text-white tabular-nums">${formatMMSS(rec.totalSec)}</span>
+              </div>
+              <div class="text-right">
+                <span class="text-[10px] text-slate-400 font-bold block">報酬 / 時給換算</span>
+                <span class="text-lg font-extrabold text-emerald-400 tabular-nums">¥${(rec.reward || 0).toLocaleString()}</span>
+                <span class="text-xs font-bold text-amber-400 tabular-nums ml-1">(${rec.hourlyRate ? '¥' + rec.hourlyRate.toLocaleString() + '/h' : '--'})</span>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1 text-center text-[11px] bg-slate-900/60 rounded-xl py-1.5 px-1 border border-slate-800/80">
+              <div><span class="text-slate-400">向かい:</span> <strong class="text-slate-200 tabular-nums">${formatMMSS(rec.toStoreSec)}</strong></div>
+              <div><span class="text-slate-400">店待ち:</span> <strong class="text-slate-200 tabular-nums">${formatMMSS(rec.waitStoreSec)}</strong></div>
+              <div><span class="text-slate-400">配達:</span> <strong class="text-slate-200 tabular-nums">${formatMMSS(rec.toDropSec)}</strong></div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${storeMap}
+              ${dropMap}
+              ${distBadge}
+              ${tagsHtml}
+            </div>
+            ${memoHtml}
+          </article>
+        `;
+      }).join('');
+    }
+
+    function deleteHistoryItem(id) {
+      triggerHaptic();
+      showConfirmBar('この配達履歴を1件削除しますか？', () => {
+        historyList = historyList.filter(r => r.id !== id);
+        persistHistory();
+        renderSummary();
+        renderHistory();
+        showToast('1件削除しました');
+      });
+    }
+
+    // =========================================================================
+    // 11. CSV & JSON Export / Import
+    // =========================================================================
+    function csvEscape(val) {
+      if (val == null) return '';
+      const s = String(val);
+      if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    }
+
+    function formatLatLng(coord) {
+      if (!coord || coord.lat == null || coord.lng == null) return '';
+      return `${coord.lat},${coord.lng}`;
+    }
+
+    function downloadCSV() {
+      triggerHaptic();
+      if (historyList.length === 0) {
+        showToast('出力する履歴データがありません');
+        return;
+      }
+
+      const headers = [
+        '日付',
+        'プラットフォーム',
+        '受諾時刻',
+        '店舗到着時刻',
+        '受取時刻',
+        '完了時刻',
+        '向かい秒',
+        '店待秒',
+        '配達秒',
+        '総秒',
+        '報酬円',
+        '時給換算円',
+        '直線距離km',
+        'タグ',
+        'メモ',
+        '受諾緯度経度',
+        '店舗緯度経度',
+        '受取緯度経度',
+        '完了緯度経度'
+      ];
+
+      const rows = historyList.map(r => [
+        r.dateStr,
+        r.platform,
+        formatTimeHMS(r.timestamps?.accept),
+        formatTimeHMS(r.timestamps?.arrive),
+        formatTimeHMS(r.timestamps?.pickup),
+        formatTimeHMS(r.timestamps?.complete),
+        r.toStoreSec,
+        r.waitStoreSec,
+        r.toDropSec,
+        r.totalSec,
+        r.reward || 0,
+        r.hourlyRate || 0,
+        r.distanceKm != null ? r.distanceKm : '',
+        (r.tags || []).join('/'),
+        r.memo || '',
+        formatLatLng(r.gps?.accept),
+        formatLatLng(r.gps?.arrive),
+        formatLatLng(r.gps?.pickup),
+        formatLatLng(r.gps?.complete)
+      ].map(csvEscape).join(','));
+
+      // UTF-8 BOM for Excel compatibility
+      const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `delivery_log_${formatDateYMD(Date.now())}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      showToast('CSVファイルをダウンロードしました');
+    }
+
+    function downloadJSON() {
+      triggerHaptic();
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        version: 1,
+        history: historyList
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `delivery_backup_${formatDateYMD(Date.now())}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('JSONバックアップを保存しました');
+    }
+
+    function importJSON(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const imported = Array.isArray(parsed) ? parsed : parsed.history;
+          if (!Array.isArray(imported)) throw new Error('形式が不正です');
+
+          const existingIds = new Set(historyList.map(item => item.id));
+          let addedCount = 0;
+          imported.forEach(item => {
+            if (item && item.id && !existingIds.has(item.id)) {
+              historyList.push(item);
+              addedCount++;
+            }
+          });
+          historyList.sort((a, b) => (b.timestamps?.accept || 0) - (a.timestamps?.accept || 0));
+          persistHistory();
+          renderSummary();
+          renderHistory();
+          closeDataModal();
+          showToast(`${addedCount}件の履歴を復元しました`);
+        } catch (err) {
+          showToast('JSONの読み込みに失敗しました');
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    // =========================================================================
+    // 12. Data Modal & Custom Confirmation Bar
+    // =========================================================================
+    function openDataModal() {
+      triggerHaptic();
+      const modal = document.getElementById('dataModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeDataModal() {
+      const modal = document.getElementById('dataModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleClearAllHistory() {
+      triggerHaptic();
+      closeDataModal();
+      showConfirmBar('保存されている全配達履歴を削除しますか？（元に戻せません）', () => {
+        historyList = [];
+        persistHistory();
+        renderSummary();
+        renderHistory();
+        showToast('全履歴を削除しました');
+      });
+    }
+
+    let confirmActionCallback = null;
+    function showConfirmBar(message, onConfirm) {
+      const bar = document.getElementById('confirmBar');
+      document.getElementById('confirmMessage').textContent = message;
+      confirmActionCallback = onConfirm;
+      bar.classList.remove('hidden');
+      bar.classList.add('flex');
+    }
+
+    function hideConfirmBar() {
+      const bar = document.getElementById('confirmBar');
+      bar.classList.add('hidden');
+      bar.classList.remove('flex');
+      confirmActionCallback = null;
+    }
+
+    document.getElementById('confirmYesBtn').addEventListener('click', () => {
+      const cb = confirmActionCallback;
+      hideConfirmBar();
+      if (cb) cb();
+    });
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
